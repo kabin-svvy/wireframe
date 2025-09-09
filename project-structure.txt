@@ -1,0 +1,21 @@
+.
+├─ docker-compose.yml
+├─ prometheus/
+│ └─ prometheus.yml
+├─ grafana/
+│ └─ provisioning/
+│ └─ datasources/
+│ └─ prometheus.yaml
+├─ gateway/
+│ ├─ go.mod
+│ ├─ go.sum (auto)
+│ ├─ Dockerfile
+│ └─ main.go
+├─ svc-order/
+│ ├─ go.mod
+│ ├─ Dockerfile
+│ └─ main.go
+└─ svc-notification/
+├─ go.mod
+├─ Dockerfile
+└─ main.go
