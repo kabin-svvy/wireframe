@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +56,69 @@ func publish(topic, corrID, replyTopic string, v any) error {
 		}})
 }
 
+func ensureTopic(brokers []string, topic string) error {
+	conn, err := kafka.Dial("tcp", brokers[0])
+	if err != nil {
+		return fmt.Errorf("[FATAL] failed to dial kafka: %v", err)
+	}
+	defer conn.Close()
+
+	controller, err := conn.Controller()
+	if err != nil {
+		return fmt.Errorf("[FATAL] failed to get controller: %v", err)
+	}
+	controllerAddr := controller.Host + ":" + strconv.Itoa(controller.Port)
+	controllerConn, err := kafka.Dial("tcp", controllerAddr)
+	if err != nil {
+		return fmt.Errorf("[FATAL] failed to dial controller: %v", err)
+	}
+	defer controllerConn.Close()
+
+	err = controllerConn.CreateTopics(kafka.TopicConfig{
+		Topic:             topic,
+		NumPartitions:     1,
+		ReplicationFactor: 1,
+	})
+	if err != nil {
+		return fmt.Errorf("[WARN] create topic %s error (maybe exists): %v", topic, err)
+	} else {
+		log.Printf("[BOOT] topic %s created", topic)
+		return nil
+	}
+}
+
+func reply(topic, corrID string) (map[string]any, error) {
+	r := kafka.NewReader(kafka.ReaderConfig{
+		Brokers:  brokers,
+		GroupID:  "gateway-replies",
+		Topic:    topic,
+		MinBytes: 1,
+		MaxBytes: 10e6,
+	})
+	defer r.Close()
+
+	timeoutCtx, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+
+	for {
+		m, err := r.ReadMessage(timeoutCtx)
+		if err != nil {
+			return nil, fmt.Errorf("timeout waiting reply: %w", err)
+		}
+
+		var resp map[string]any
+		if err := json.Unmarshal(m.Value, &resp); err != nil {
+			continue
+		}
+
+		for _, h := range m.Headers {
+			if h.Key == "correlationId" && string(h.Value) == corrID {
+				return resp, nil
+			}
+		}
+	}
+}
+
 func createOrderHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -70,12 +135,31 @@ func createOrderHandler(w http.ResponseWriter, r *http.Request) {
 	replyTopic := "order-reply"
 
 	o.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+
+	if err := ensureTopic(brokers, ordersTopic); err != nil {
+		log.Println("[ERROR] ensure topic orders error:", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte("failed to ensure topic"))
+		return
+	}
+
 	if err := publish(ordersTopic, corrID, replyTopic, o); err != nil {
 		log.Println("[ERROR] publish to orders error:", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		w.Write([]byte("failed to publish"))
 		return
 	}
+
+	// res, err := reply(replyTopic, corrID)
+	// if err != nil {
+	// 	log.Println("[ERROR] reply from orders error:", err)
+	// 	w.WriteHeader(http.StatusInternalServerError)
+	// 	w.Write([]byte("failed to publish"))
+	// 	return
+	// }
+
+	// log.Printf("[INFO] reply from orders %v", res)
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	w.Write([]byte(`{"status":"queued"}`))
@@ -96,37 +180,6 @@ func createOrderHandler(w http.ResponseWriter, r *http.Request) {
 // 	w.WriteHeader(http.StatusAccepted)
 // }
 
-func consumeReplies() {
-	r := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:  brokers,
-		GroupID:  "gateway-reply-consumer",
-		Topic:    "order-reply",
-		MinBytes: 1,
-		MaxBytes: 10e6,
-	})
-	for {
-		m, err := r.ReadMessage(context.Background())
-		if err != nil {
-			log.Println("reply read error:", err)
-			continue
-		}
-
-		log.Printf("[RECV] offset=%d partition=%d key=%s headers=%v value=%s\n", m.Offset, m.Partition, string(m.Key), m.Headers, string(m.Value))
-		var corrID string
-		for _, h := range m.Headers {
-			if h.Key == "correlationId" {
-				corrID = string(h.Value)
-			}
-		}
-		if corrID != "" {
-			if ch, ok := replyChans.Load(corrID); ok {
-				ch.(chan []byte) <- m.Value
-				replyChans.Delete(corrID)
-			}
-		}
-	}
-}
-
 func main() {
 	ordersTopic = getenv("ORDERS_TOPIC", "orders")
 	notifsTopic = getenv("NOTIFS_TOPIC", "notifications")
@@ -134,8 +187,6 @@ func main() {
 
 	http.HandleFunc("/api/orders", createOrderHandler)
 	// http.HandleFunc("/api/notify", notifyHandler)
-
-	go consumeReplies()
 
 	port := getenv("PORT", "8080")
 	log.Println("[INFO] gateway started on :" + port)

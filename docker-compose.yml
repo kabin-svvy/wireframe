@@ -96,14 +96,14 @@ services:
       kafka:
         condition: service_healthy
 
-  svc-notification:
-    build: ./svc-notification
-    container_name: svc-notification
-    environment:
-      - KAFKA_BROKERS=kafka:9092
-      - TOPIC=notifications
-      - GROUP_ID=notif-svc
-    depends_on:
-      kafka:
-        condition: service_healthy
+  # svc-notification:
+  #   build: ./svc-notification
+  #   container_name: svc-notification
+  #   environment:
+  #     - KAFKA_BROKERS=kafka:9092
+  #     - TOPIC=notifications
+  #     - GROUP_ID=notif-svc
+  #   depends_on:
+  #     kafka:
+  #       condition: service_healthy
     

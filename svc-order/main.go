@@ -60,37 +60,39 @@ func main() {
 		}
 		b, _ := json.Marshal(reply)
 
-		var corrID, replyTo string
-		for _, h := range m.Headers {
-			if h.Key == "correlationId" {
-				corrID = string(h.Value)
-			}
-			if h.Key == "reply-to" {
-				replyTo = string(h.Value)
-			}
-		}
+		log.Printf("[INFO] Reply %v\n", b)
 
-		if replyTo != "" {
-			log.Printf("[REPLY] sending reply to topic=%s corrID=%s\n", replyTo, corrID)
-			w := kafka.NewWriter(kafka.WriterConfig{
-				Brokers: brokers,
-				Topic:   replyTo,
-			})
-			err := w.WriteMessages(context.Background(), kafka.Message{
-				Value: b,
-				Headers: []kafka.Header{
-					{Key: "correlationId", Value: []byte(corrID)},
-				},
-			})
-			if err != nil {
-				log.Println("[ERROR] failed to send reply:", err)
-			} else {
-				log.Printf("[SENT] reply sent successfully to %s\n", replyTo)
-			}
-			w.Close()
-		} else {
-			log.Println("[INFO] no reply-to header, skipping response")
-		}
+		// var corrID, replyTo string
+		// for _, h := range m.Headers {
+		// 	if h.Key == "correlationId" {
+		// 		corrID = string(h.Value)
+		// 	}
+		// 	if h.Key == "reply-to" {
+		// 		replyTo = string(h.Value)
+		// 	}
+		// }
+
+		// if replyTo != "" {
+		// 	log.Printf("[REPLY] sending reply to topic=%s corrID=%s\n", replyTo, corrID)
+		// 	w := kafka.NewWriter(kafka.WriterConfig{
+		// 		Brokers: brokers,
+		// 		Topic:   replyTo,
+		// 	})
+		// 	err := w.WriteMessages(context.Background(), kafka.Message{
+		// 		Value: b,
+		// 		Headers: []kafka.Header{
+		// 			{Key: "correlationId", Value: []byte(corrID)},
+		// 		},
+		// 	})
+		// 	if err != nil {
+		// 		log.Println("[ERROR] failed to send reply:", err)
+		// 	} else {
+		// 		log.Printf("[SENT] reply sent successfully to %s\n", replyTo)
+		// 	}
+		// 	w.Close()
+		// } else {
+		// 	log.Println("[INFO] no reply-to header, skipping response")
+		// }
 	}
 }
 
